@@ -42,10 +42,10 @@ flowchart LR
     A[Telemetry Generator + Route Engine] --> B[Anomaly Scoring\nHeuristic + ML Ensemble]
     B --> C[FastAPI Ingestion + Stream API]
     C --> D[(SQLite Event Store)]
-    C --> E[Hash Canonicalization & SHA-256 Payload Digest]
+    C --> E[Hash Canonicalization + SHA-256 Payload Digest]
     E --> F[Algorand Service]
     F --> G[Application Box Log & Risk Alert Evidence]
-    F --> H[Critical Risk Certificate & Algorand Asset]
+    F --> H[Critical Risk Certificate + Algorand Asset]
     C --> I[React Dashboard\nOverview / Map / Alerts / Verify]
     D --> I
     G --> I
