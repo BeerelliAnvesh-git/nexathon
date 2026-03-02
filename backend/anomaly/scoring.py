@@ -62,7 +62,15 @@ class AnomalyScorer:
         try:
             model_score, model_tags = self.model_detector.score(event)
             combined_tags = sorted(set(tags + model_tags + ["MODEL_INFERENCE_ACTIVE"]))
-            combined_score = round((heuristic_score * 0.65) + (model_score * 0.35), 2)
+            if "MODEL_ENSEMBLE_ANOMALY" in model_tags:
+                model_weight = 0.25
+            elif any(tag in model_tags for tag in {"MODEL_ISO_ANOMALY", "MODEL_LOF_ANOMALY", "MODEL_PCA_ANOMALY"}):
+                model_weight = 0.08
+            else:
+                model_weight = 0.0
+
+            heuristic_weight = 1.0 - model_weight
+            combined_score = round((heuristic_score * heuristic_weight) + (model_score * model_weight), 2)
             return combined_score, combined_tags
         except Exception:
             fallback_tags = sorted(set(tags + ["MODEL_INFERENCE_FAILED"]))

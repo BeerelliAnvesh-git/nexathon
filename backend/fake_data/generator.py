@@ -172,8 +172,18 @@ class TelemetryGenerator:
         eta_minutes = int(max(5, (remaining_distance / max(speed_kmh, 5.0)) * 60))
 
         scoring_payload: dict[str, Any] = {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "shipment_id": state.shipment_id,
+            "device_id": state.device_id,
+            "route_id": state.route.route_id,
             "transport_mode": state.route.transport_mode,
+            "source_city": state.route.source_city,
+            "destination_city": state.route.destination_city,
+            "latitude": current[0],
+            "longitude": current[1],
             "progress": progress,
+            "progress_pct": progress * 100,
+            "eta_minutes": eta_minutes,
             "reefer_mode": state.reefer_mode,
             "speed_kmh": speed_kmh,
             "temperature_c": temperature_c,
@@ -184,8 +194,10 @@ class TelemetryGenerator:
             "door_open": door_open,
             "battery_pct": state.battery_pct,
             "fuel_level_pct": state.fuel_level_pct,
+            "light_lux": light_lux,
             "co2_ppm": co2_ppm,
             "gps_jump": gps_jump,
+            "severity": "LOW",
         }
         anomaly_score, anomaly_tags = self.scorer.score(scoring_payload)
         severity = self.scorer.severity(anomaly_score)

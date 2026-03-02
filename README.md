@@ -1,332 +1,99 @@
 # Nexathon — Supply Chain Risk Monitor (Algorand + AI)
 
-Full-stack telemetry risk monitoring app with:
-- synthetic multi-shipment live streams,
-- heuristic + ML anomaly scoring,
-- on-chain logging and certificate minting on Algorand LocalNet,
-- tamper/sabotage verification flows in UI.
+Nexathon is a full-stack telemetry monitoring platform with synthetic shipment streams, anomaly scoring, and Algorand-backed evidence for high-risk events.
 
-## Tech Stack
+## Core Features
 
-- **Backend**: FastAPI, Pydantic, SQLite, py-algorand-sdk, NumPy / scikit-learn / joblib
-- **Frontend**: React 19, TypeScript, Vite, React Router, Recharts, React Leaflet, shadcn/ui
-- **Blockchain**: AlgoKit LocalNet (`algod`, `indexer`, `kmd`, `conduit`, `postgres`)
-- **Dev Environment**: GitHub Codespaces (recommended), `uv` for Python, `bun` for frontend
+- Live shipment telemetry with route movement and sensor simulation.
+- Heuristic + optional ML anomaly scoring into `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`.
+- On-chain anchoring:
+  - `HIGH`: app call + box hash log
+  - `CRITICAL`: log + certificate mint flow
+- Verification workflows for hash integrity, chain evidence, and certificate checks.
+- Chain-evidence sabotage handling (not metadata-tag-only).
+- Dashboard pages: `overview`, `map`, `alerts`, `verify`, `login`.
+- Table pagination across the dashboard tables.
 
----
+## Stack
 
-## What the App Does
+- Backend: FastAPI, SQLite, py-algorand-sdk, NumPy/scikit-learn/joblib
+- Frontend: React 19, TypeScript, Vite, React Leaflet, Recharts, shadcn/ui
+- Chain infra: AlgoKit LocalNet (`algod`, `kmd`, `indexer`)
 
-### 1) Authentication + Roles
-- Lightweight client-side login (`supplier`, `admin`, `auditor`) with localStorage persistence.
-- Sidebar role switcher and live status in dashboard shell.
+## Quick Start (Codespaces or Local)
 
-### 2) Live Telemetry Generation
-- Generates shipment events across India road/train routes.
-- Uses OSRM route geometry (with cache) and simulates:
-  - GPS, speed, heading, ETA/progress,
-  - temperature/humidity/pressure,
-  - shock/vibration/door/battery/fuel/light/CO2.
-- Supports forced anomalies and forced next-critical trigger.
-
-### 3) Anomaly Scoring
-- **Heuristic scorer** (door in transit, temp spikes, shock, low battery/fuel, delay, GPS jump, CO2, etc.).
-- **Optional ML ensemble** (`Isolation Forest + LOF + PCA reconstruction`) when artifacts are present.
-- Final severity buckets:
-  - `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`.
-
-### 4) On-chain Risk Anchoring (Algorand)
-- For `HIGH`: writes app-call + box storage (`alert_id -> payload_hash`).
-- For `CRITICAL`: atomic group:
-  - app log transaction,
-  - ASA certificate mint transaction.
-- Explorer links are generated as Indexer API URLs:
-  - `/v2/transactions/{txId}`
-  - `/v2/assets/{assetId}`
-
-### 5) Alerts Operations
-- Alerts table with status (`PENDING`, `LOGGED`, `CERTIFIED`).
-- Admin actions per alert:
-  - `Log on-chain`
-  - `Mint certificate`
-- Manual sabotage injection by target alert ID with selectable resulting severity.
-
-### 6) Verification
-- Recomputes hash from canonical payload (dynamic fields removed).
-- Cross-checks against:
-  - app box hash,
-  - log transaction note,
-  - certificate note + ASA metadata.
-- Returns `VERIFIED`, `TAMPERED`, or `UNAVAILABLE` with certificate reason fields.
-
-### 7) Sabotage Detection Rule (current behavior)
-Sabotage is considered **chain-derived** when:
-- there is chain evidence for an alert ID (`log tx`, `box hash`, or `certificate asset`), **and**
-- current severity is **not** `HIGH`/`CRITICAL`.
-
-This intentionally avoids trusting local metadata-only sabotage tags.
-
-### 8) Map + Analytics UX
-- Live map with all traversed markers and color-coded path segments:
-  - green (`LOW`), orange (`MEDIUM/HIGH`), red (`CRITICAL`)
-- Source marker gray, destination blue.
-- Overview charts: risk trend, speed trend, severity mix, top risk factors.
-
----
-
-## Repository Layout
-
-```text
-backend/
-  main.py                    # FastAPI app and API routes
-  algorand/service.py        # Algorand clients, tx build/submit, chain evidence lookup
-  anomaly/                   # schemas, scoring, model detector, hashing, sqlite repo
-  fake_data/                 # route specs, OSRM integration, telemetry generator
-  .env                       # backend env config
-
-frontend/
-  src/App.tsx                # routes
-  src/layout/                # dashboard shell + sidebar
-  src/pages/                 # login, overview, map, alerts, verify
-  src/providers/             # auth, theme, telemetry stream context
-  .env                       # frontend env config
-```
-
----
-
-## API Overview (backend)
-
-### Health + Streams
-- `GET /health` — backend + Algorand module status
-- `GET /telemetry/stream?interval_ms=...` — SSE live stream
-- `GET /telemetry/history?limit=...` — recent events
-- `GET /telemetry/history/{shipment_id}?limit=...` — by shipment
-- `GET /api/shipments` — shipment IDs
-
-### Ingestion + Injection
-- `POST /ingest/telemetry` — ingest external telemetry event
-- `POST /ingest/manual-anomaly` — inject anomaly/sabotage (optionally target existing alert ID)
-- `POST /api/force-critical-next` — arm next live event as critical
-
-### On-chain Actions
-- `POST /alerts/{alert_id}/confirm` — log on-chain
-- `POST /alerts/{alert_id}/certificate` — mint certificate
-
-### Verification
-- `GET /verify/{alert_id}` — full verify response
-- `GET /verify/certificate/{alert_id}` — cert-only verification
-
----
-
-## Run Locally in GitHub Codespaces
-
-## 1) Start AlgoKit LocalNet
-From `backend/`:
+### 1) Start LocalNet
 
 ```bash
+cd backend
 algokit localnet start
 ```
 
-If needed (fresh reset):
+If chain state is broken:
 
 ```bash
+cd backend
 algokit localnet reset
 algokit localnet start
 ```
 
-Check containers/ports:
-
-```bash
-docker ps
-```
-
-Expected key ports:
-- `4001` algod
-- `4002` kmd
-- `8980` indexer
-
-## 2) Derive Backend `.env` Values
-
-### ALGO_ALGOD_URL
-- Local: `http://localhost:4001`
-- Codespaces forwarded: `https://<codespace>-4001.app.github.dev`
-
-### ALGO_ALGOD_TOKEN
-LocalNet default:
-
-```text
-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-```
-
-### ALGO_INDEXER_URL
-- Local: `http://localhost:8980`
-- Codespaces forwarded: `https://<codespace>-8980.app.github.dev`
-
-### ALGO_INDEXER_TOKEN
-LocalNet default (same 64 `a` token).
-
-### ALGO_ADMIN_MNEMONIC (funded LocalNet account)
-Use KMD on port `4002`:
+### 2) Get Admin Mnemonic (script)
 
 ```bash
 cd backend
-./.venv/bin/python - <<'PY'
-from algosdk.kmd import KMDClient
-from algosdk import mnemonic
-
-kmd = KMDClient(
-    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "http://localhost:4002",
-)
-wallet = next(w for w in kmd.list_wallets() if w["name"] == "unencrypted-default-wallet")
-handle = kmd.init_wallet_handle(wallet["id"], "")
-addr = kmd.list_keys(handle)[0]
-pk = kmd.export_key(handle, "", addr)
-print(mnemonic.from_private_key(pk))
-PY
+uv run python scripts/print_localnet_admin_mnemonic.py
 ```
 
-### ALGO_APP_ID (box-storage app ID)
-After `localnet reset`, app IDs reset. Deploy your app and use the created ID.
+Use the printed `ALGO_ADMIN_MNEMONIC` in `backend/.env`.
 
-If you need a quick minimal app deployment (for this repo’s box logging flow), run:
+### 3) Deploy Logging App (script)
 
 ```bash
 cd backend
-./.venv/bin/python - <<'PY'
-import base64
-from algosdk import account, mnemonic
-from algosdk.v2client import algod
-from algosdk.transaction import ApplicationCreateTxn, StateSchema, OnComplete, wait_for_confirmation
-
-ALGOD_URL = "http://localhost:4001"
-ALGOD_TOKEN = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-ADMIN_MN = "<PASTE_ADMIN_MNEMONIC>"
-
-approval_teal = """#pragma version 8
-txn ApplicationID
-int 0
-==
-bnz create
-
-txn OnCompletion
-int NoOp
-==
-assert
-
-txna ApplicationArgs 0
-txna ApplicationArgs 1
-box_put
-
-int 1
-return
-
-create:
-int 1
-return
-"""
-
-clear_teal = """#pragma version 8
-int 1
-return
-"""
-
-client = algod.AlgodClient(ALGOD_TOKEN, ALGOD_URL)
-private_key = mnemonic.to_private_key(ADMIN_MN)
-address = account.address_from_private_key(private_key)
-
-approval = base64.b64decode(client.compile(approval_teal)["result"])
-clear = base64.b64decode(client.compile(clear_teal)["result"])
-params = client.suggested_params()
-
-txn = ApplicationCreateTxn(
-    sender=address,
-    sp=params,
-    on_complete=OnComplete.NoOpOC,
-    approval_program=approval,
-    clear_program=clear,
-    global_schema=StateSchema(0, 0),
-    local_schema=StateSchema(0, 0),
-)
-
-signed = txn.sign(private_key)
-txid = client.send_transaction(signed)
-confirmed = wait_for_confirmation(client, txid, 8)
-print("ALGO_APP_ID=", confirmed.get("application-index"))
-PY
+uv run python scripts/deploy_logging_app.py
 ```
 
-### Fund app address for box minimum balance
+Paste mnemonic when prompted, then copy printed `ALGO_APP_ID` to `backend/.env`.
+
+### 4) Fund App Address for Box Ops (script)
 
 ```bash
 cd backend
-./.venv/bin/python - <<'PY'
-from algosdk import account, mnemonic, logic
-from algosdk.v2client import algod
-from algosdk.transaction import PaymentTxn, wait_for_confirmation
-
-ALGOD_URL = "http://localhost:4001"
-ALGOD_TOKEN = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-ADMIN_MN = "<PASTE_ADMIN_MNEMONIC>"
-APP_ID = <PASTE_ALGO_APP_ID>
-
-client = algod.AlgodClient(ALGOD_TOKEN, ALGOD_URL)
-pk = mnemonic.to_private_key(ADMIN_MN)
-sender = account.address_from_private_key(pk)
-receiver = logic.get_application_address(APP_ID)
-
-sp = client.suggested_params()
-txn = PaymentTxn(sender=sender, sp=sp, receiver=receiver, amt=2_000_000)
-wait_for_confirmation(client, client.send_transaction(txn.sign(pk)), 8)
-print("Funded app address:", receiver)
-PY
+uv run python scripts/fund_app_address.py
 ```
 
-### ALGO_EXPLORER_BASE
-Use indexer host base (no trailing slash):
-- Local: `http://localhost:8980`
-- Codespaces: `https://<codespace>-8980.app.github.dev`
+Paste mnemonic + app id when prompted.
 
----
+### 5) Configure Environment
 
-## 3) Backend `.env` Example
+Required backend keys in `backend/.env`:
 
-```dotenv
-ALGO_NETWORK=localnet
-ALGO_ALGOD_URL=http://localhost:4001
-ALGO_ALGOD_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-ALGO_INDEXER_URL=http://localhost:8980
-ALGO_INDEXER_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-ALGO_ADMIN_MNEMONIC=<25-word mnemonic>
-ALGO_APP_ID=<deployed app id>
-ALGO_ARC4_METHOD=log_alert(string,string,string)void
-ALGO_EXPLORER_BASE=http://localhost:8980
-```
+- `ALGO_NETWORK=localnet`
+- `ALGO_ALGOD_URL=http://localhost:4001`
+- `ALGO_ALGOD_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+- `ALGO_INDEXER_URL=http://localhost:8980`
+- `ALGO_INDEXER_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+- `ALGO_ADMIN_MNEMONIC=<from script>`
+- `ALGO_APP_ID=<from deploy script>`
+- `ALGO_ARC4_METHOD=log_alert(string,string,string)void`
+- `ALGO_EXPLORER_BASE=http://localhost:8980`
 
-## 4) Frontend `.env` Example
+Required frontend keys in `frontend/.env`:
 
-```dotenv
-VITE_ALGO_ALGOD_URL=http://localhost:4001
-VITE_ALGO_ALGOD_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-VITE_ALGO_EXPLORER_BASE=http://localhost:8980
-```
+- `VITE_ALGO_ALGOD_URL=http://localhost:4001`
+- `VITE_ALGO_ALGOD_TOKEN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+- `VITE_ALGO_EXPLORER_BASE=http://localhost:8980`
 
-> In Codespaces, replace `localhost` with forwarded `https://<codespace>-<port>.app.github.dev` where needed.
+### 6) Run Backend + Frontend
 
----
-
-## 5) Start Services
-
-### Backend
+Backend:
 
 ```bash
 cd backend
 uv run python main.py
 ```
 
-Backend runs on `http://127.0.0.1:8000`.
-
-### Frontend
+Frontend:
 
 ```bash
 cd frontend
@@ -334,42 +101,26 @@ bun install
 bun dev
 ```
 
-Vite runs on `5173` and proxies API routes to backend `8000`.
+## API Surface
 
----
-
-## Verification + Sabotage Semantics
-
-- Payload verification uses canonical JSON hash (dynamic fields excluded).
-- Chain evidence is inferred by alert ID from:
-  - app box hash,
-  - app-call transaction notes (`risk-alert`),
-  - certificate transaction notes (`risk-certificate`).
-- Current sabotage interpretation in UI/API operations:
-  - if chain evidence exists for an ID but current severity downgraded from chain-backed expectation (`HIGH/CRITICAL`) => treated as sabotage-like downgrade.
-
----
+- Health & stream: `GET /health`, `GET /telemetry/stream`, `GET /telemetry/history`
+- Ingestion: `POST /ingest/telemetry`, `POST /ingest/manual-anomaly`, `POST /api/force-critical-next`
+- Alerts: `POST /alerts/{alert_id}/confirm`, `POST /alerts/{alert_id}/certificate`
+- Verify: `GET /verify/{alert_id}`, `GET /verify/certificate/{alert_id}`
 
 ## Troubleshooting
 
-### `invalid_admin_mnemonic`
-- Re-derive whale mnemonic from KMD (`4002`) and update `.env`.
+- `invalid_admin_mnemonic`: regenerate mnemonic via `scripts/print_localnet_admin_mnemonic.py`.
+- `missing_or_invalid_app_id` / `algorand_not_ready`: redeploy app and update `ALGO_APP_ID`.
+- Box/min-balance failures: run `scripts/fund_app_address.py`.
+- LocalNet reset changed chain state: redo mnemonic/app-id/funding steps.
 
-### `algorand_not_ready` / `missing_or_invalid_app_id`
-- Ensure `ALGO_APP_ID` is set and app exists on current LocalNet.
-- If LocalNet was reset, redeploy app and update `ALGO_APP_ID`.
+## Repository Layout
 
-### Box log fails with min balance error
-- Fund app address (see app funding step above).
-
-### Indexer URL `/tx/...` returns Not Found
-- Indexer is API, not explorer UI.
-- Use `/v2/transactions/{txid}` and `/v2/assets/{assetId}` endpoints.
-
----
-
-## Notes
-
-- `frontend/src/pages` currently contains active dashboard pages: `overview`, `map`, `alerts`, `verify`, and `login`.
-- Telemetry history in provider is capped to latest `300` events for UI responsiveness.
-- On shutdown, backend clears in-memory and SQLite telemetry event data by design.
+- `backend/main.py`: API routes + orchestration
+- `backend/algorand/service.py`: Algorand interactions + chain evidence lookup
+- `backend/anomaly/`: schemas, hashing, scoring, storage
+- `backend/fake_data/`: telemetry generation + routing
+- `backend/scripts/`: LocalNet setup helper scripts
+- `frontend/src/pages/`: dashboard pages
+- `frontend/src/components/`: UI building blocks + pagination component
