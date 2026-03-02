@@ -90,6 +90,7 @@ flowchart LR
 
 ### 2) Realistic Off-Chain Data Layer
 - Multi-route India shipment simulation (road + rail) with OSRM routing and local cache fallback.
+- Simulation uses realism parameters derived from the [Logistics and Supply Chain Dataset from Kaggle](https://www.kaggle.com/datasets/datasetengineer/logistics-and-supply-chain-dataset).
 - Live event stream over Server-Sent Events (`/telemetry/stream`).
 - SQLite persistence for replay, verification, and dashboard history.
 
