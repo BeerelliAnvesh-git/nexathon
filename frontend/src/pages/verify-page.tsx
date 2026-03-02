@@ -7,7 +7,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useTelemetry } from "@/providers/telemetry-provider"
+import { type TelemetryEvent } from "@/types/telemetry"
 import { type VerifyResponse } from "@/types/telemetry"
+
+function isChainDerivedSabotage(event: TelemetryEvent): boolean {
+  const hasChainEvidence = Boolean(event.chain_tx_id || event.asset_id)
+  return hasChainEvidence && event.severity !== "HIGH" && event.severity !== "CRITICAL"
+}
 
 export function VerifyPage() {
   const { filteredEvents } = useTelemetry()
@@ -15,10 +21,13 @@ export function VerifyPage() {
   const [result, setResult] = useState<VerifyResponse | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
-  const knownIds = useMemo(
-    () => filteredEvents.filter((event) => !!event.chain_tx_id).slice(-30).reverse().map((event) => event.event_id),
-    [filteredEvents],
-  )
+  const knownIds = useMemo(() => {
+    return filteredEvents
+      .filter((event) => !!event.chain_tx_id || !!event.asset_id)
+      .slice(-60)
+      .reverse()
+      .map((event) => event.event_id)
+  }, [filteredEvents])
 
   return (
     <div className="grid gap-3 lg:grid-cols-[360px_1fr]">
@@ -57,7 +66,9 @@ export function VerifyPage() {
                 }
 
                 const data = (await response.json()) as VerifyResponse
-                if (data.status === "UNAVAILABLE") {
+                const sabotageMatch = filteredEvents.find((event) => event.event_id === targetId)
+                const isSabotageTarget = sabotageMatch ? isChainDerivedSabotage(sabotageMatch) : false
+                if (data.status === "UNAVAILABLE" && !isSabotageTarget) {
                   setResult(null)
                   setMessage("Only on-chain alerts are shown in Verify")
                   return
@@ -107,8 +118,8 @@ export function VerifyPage() {
                 <Item label="Recomputed" value={result.recomputed_hash} />
                 <Item label="Certificate" value={result.certificate_status ?? "UNAVAILABLE"} />
                 <Item label="Cert reason" value={result.certificate_reason ?? "-"} />
-                <Item label="Explorer" value={result.explorer_tx_url ?? "-"} />
-                <Item label="Asset" value={result.explorer_asset_url ?? "-"} />
+                <Item label="Explorer" value={result.explorer_tx_url ?? "-"} href={result.explorer_tx_url ?? undefined} />
+                <Item label="Asset" value={result.explorer_asset_url ?? "-"} href={result.explorer_asset_url ?? undefined} />
               </div>
             </>
           )}
@@ -118,11 +129,17 @@ export function VerifyPage() {
   )
 }
 
-function Item({ label, value }: { label: string; value: string }) {
+function Item({ label, value, href }: { label: string; value: string; href?: string }) {
   return (
     <div className="rounded-lg border p-2">
       <div className="text-muted-foreground text-[11px]">{label}</div>
-      <div className="break-all text-sm">{value}</div>
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" className="break-all text-sm underline">
+          {value}
+        </a>
+      ) : (
+        <div className="break-all text-sm">{value}</div>
+      )}
     </div>
   )
 }

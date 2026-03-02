@@ -87,7 +87,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       return
     }
 
-    const source = new EventSource("/telemetry/stream")
+    const source = new EventSource("/telemetry/stream?interval_ms=1000")
 
     source.onmessage = (message) => {
       try {

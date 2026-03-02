@@ -111,6 +111,24 @@ type CertificateResponse = {
   error?: string
 }
 
+function isChainBacked(event: TelemetryEvent): boolean {
+  return Boolean(event.chain_tx_id || event.asset_id)
+}
+
+function isChainDerivedSabotage(event: TelemetryEvent): boolean {
+  return isChainBacked(event) && event.severity !== "HIGH" && event.severity !== "CRITICAL"
+}
+
+function inferredOriginalSeverity(event: TelemetryEvent): "HIGH" | "CRITICAL" | null {
+  if (event.asset_id) {
+    return "CRITICAL"
+  }
+  if (event.chain_tx_id) {
+    return "HIGH"
+  }
+  return null
+}
+
 export function AlertsPage() {
   const { user } = useAuth()
   const { filteredEvents, appendEvent } = useTelemetry()
@@ -119,7 +137,10 @@ export function AlertsPage() {
   const [targetSeverity, setTargetSeverity] = useState<"NORMAL" | "MEDIUM" | "HIGH" | "CRITICAL">("CRITICAL")
   const [submittingSabotage, setSubmittingSabotage] = useState(false)
 
-  const alertRows = filteredEvents.filter((item) => item.severity === "HIGH" || item.severity === "CRITICAL").slice(-80).reverse()
+  const alertRows = filteredEvents
+    .filter((item) => item.severity === "HIGH" || item.severity === "CRITICAL" || isChainDerivedSabotage(item))
+    .slice(-80)
+    .reverse()
 
   return (
     <Card>
@@ -182,17 +203,26 @@ export function AlertsPage() {
             {alertRows.map((event) => {
               const status = computeStatus(event.chain_tx_id, event.asset_id)
               const StatusIcon = statusIcon[status]
-              const isSabotage = event.anomaly_tags.some((tag) => tag === "sabotage" || tag.startsWith("sabotage_target:"))
+              const isSabotage = isChainDerivedSabotage(event)
+              const severityFrom = inferredOriginalSeverity(event)
+              const severityTo = event.severity
               return (
                 <TableRow key={event.event_id}>
                   <TableCell>{new Date(event.timestamp).toLocaleTimeString()}</TableCell>
                   <TableCell className="font-medium">
                     <div className="flex items-center gap-2">
-                      <span>{event.event_id.slice(0, 12)}</span>
+                      <span>{event.event_id}</span>
                       {isSabotage ? <Badge className="bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300">SABOTAGE</Badge> : null}
                     </div>
                   </TableCell>
-                  <TableCell><Badge variant={severityBadgeVariant(event.severity)}>{event.severity}</Badge></TableCell>
+                  <TableCell>
+                    <div className="flex flex-col gap-1">
+                      <Badge variant={severityBadgeVariant(event.severity)}>{event.severity}</Badge>
+                      {isSabotage && severityFrom ? (
+                        <span className="text-muted-foreground text-[11px]">{severityFrom} → {severityTo}</span>
+                      ) : null}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <Badge variant="outline" className="gap-1">
                       <StatusIcon className="size-3" /> {status}
@@ -223,7 +253,8 @@ export function AlertsPage() {
                               return
                             }
 
-                            if (event.severity !== "HIGH" && event.severity !== "CRITICAL") {
+                            const isSabotage = isChainDerivedSabotage(event)
+                            if (!isSabotage && event.severity !== "HIGH" && event.severity !== "CRITICAL") {
                               toast.error("Log on-chain is only available for HIGH or CRITICAL alerts")
                               return
                             }
@@ -255,7 +286,8 @@ export function AlertsPage() {
                               return
                             }
 
-                            if (event.severity !== "CRITICAL") {
+                            const isSabotage = isChainDerivedSabotage(event)
+                            if (!isSabotage && event.severity !== "CRITICAL") {
                               toast.error("Mint certificate is only available for CRITICAL alerts")
                               return
                             }

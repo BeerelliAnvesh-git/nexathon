@@ -20,6 +20,16 @@ const PolylineView = Polyline as unknown as ComponentType<Record<string, unknown
 const CircleMarkerView = CircleMarker as unknown as ComponentType<Record<string, unknown>>
 const PopupView = Popup as unknown as ComponentType<Record<string, unknown>>
 
+function severityColor(severity: string): string {
+  if (severity === "CRITICAL") {
+    return "#ef4444"
+  }
+  if (severity === "MEDIUM" || severity === "HIGH") {
+    return "#f59e0b"
+  }
+  return "#22c55e"
+}
+
 export function MapPage() {
   const { filteredEvents } = useTelemetry()
 
@@ -67,12 +77,11 @@ export function MapPage() {
         </CardHeader>
         <CardContent>
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-            <Badge className="bg-orange-100 text-orange-900 dark:bg-orange-500/20 dark:text-orange-300">Orange = Source</Badge>
+            <Badge className="bg-slate-100 text-slate-900 dark:bg-slate-500/20 dark:text-slate-300">Grey = Source</Badge>
             <Badge className="bg-blue-100 text-blue-900 dark:bg-blue-500/20 dark:text-blue-300">Blue = Destination</Badge>
             <Badge className="bg-green-100 text-green-900 dark:bg-green-500/20 dark:text-green-300">Green = Normal</Badge>
             <Badge className="bg-orange-100 text-orange-900 dark:bg-orange-500/20 dark:text-orange-300">Orange = Medium/High</Badge>
             <Badge className="bg-red-100 text-red-900 dark:bg-red-500/20 dark:text-red-300">Red = Critical</Badge>
-            <Badge variant="outline">Grey dotted = Route guide</Badge>
           </div>
           <div className="h-[420px] overflow-hidden rounded-lg border">
             <MapContainerView
@@ -86,32 +95,62 @@ export function MapPage() {
               />
 
               {shipmentTracks.map((track) => {
-                const liveColor =
-                  track.latest.severity === "CRITICAL"
-                    ? "#ef4444"
-                    : track.latest.severity === "MEDIUM" || track.latest.severity === "HIGH"
-                      ? "#f59e0b"
-                      : "#22c55e"
+                const liveColor = severityColor(track.latest.severity)
+                const traversedPoints = track.events
+                const sourcePoint: [number, number] = [
+                  track.latest.source_latitude,
+                  track.latest.source_longitude,
+                ]
+                const traversedSegments = traversedPoints
+                  .map((event, index) => ({
+                    from:
+                      index === 0
+                        ? sourcePoint
+                        : ([traversedPoints[index - 1].latitude, traversedPoints[index - 1].longitude] as [number, number]),
+                    to: [event.latitude, event.longitude] as [number, number],
+                    severity: event.severity,
+                    key: index === 0
+                      ? `${track.shipmentId}-source-${event.event_id}`
+                      : `${track.shipmentId}-${traversedPoints[index - 1].event_id}-${event.event_id}`,
+                  }))
 
                 return (
                   <Fragment key={track.shipmentId}>
-                    <PolylineView
-                      positions={[
-                        [track.latest.source_latitude, track.latest.source_longitude],
-                        [track.latest.destination_latitude, track.latest.destination_longitude],
-                      ]}
-                      pathOptions={{ color: "#9ca3af", weight: 3, dashArray: "6 6", opacity: 0.85 }}
-                    />
+                    {traversedSegments.map((segment) => {
+                      const segmentColor = severityColor(segment.severity)
+                      return (
+                        <PolylineView
+                          key={segment.key}
+                          positions={[
+                            segment.from,
+                            segment.to,
+                          ]}
+                          pathOptions={{ color: segmentColor, weight: 3, opacity: 0.8 }}
+                        />
+                      )
+                    })}
 
-                    <PolylineView
-                      positions={track.path}
-                      pathOptions={{ color: "#cbd5e1", weight: 2, opacity: 0.8 }}
-                    />
+                    {traversedPoints.map((event) => {
+                      const pointColor = severityColor(event.severity)
+                      return (
+                        <CircleMarkerView
+                          key={`${track.shipmentId}-${event.event_id}`}
+                          center={[event.latitude, event.longitude]}
+                          radius={4}
+                          pathOptions={{
+                            color: pointColor,
+                            fillColor: pointColor,
+                            fillOpacity: 0.55,
+                            weight: 1,
+                          }}
+                        />
+                      )
+                    })}
 
                     <CircleMarkerView
                       center={[track.latest.source_latitude, track.latest.source_longitude]}
                       radius={7}
-                      pathOptions={{ color: "#f59e0b", fillColor: "#f59e0b", fillOpacity: 0.95, weight: 2 }}
+                      pathOptions={{ color: "#6b7280", fillColor: "#6b7280", fillOpacity: 0.95, weight: 2 }}
                     >
                       <PopupView>
                         <div className="text-xs">

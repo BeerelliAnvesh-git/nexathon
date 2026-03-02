@@ -96,12 +96,12 @@ class AlgorandService:
     def explorer_tx_url(self, tx_id: str | None) -> str | None:
         if not tx_id:
             return None
-        return f"{self.explorer_base}/tx/{tx_id}/"
+        return f"{self.explorer_base}/v2/transactions/{tx_id}"
 
     def explorer_asset_url(self, asset_id: int | None) -> str | None:
         if asset_id is None:
             return None
-        return f"{self.explorer_base}/asset/{asset_id}/"
+        return f"{self.explorer_base}/v2/assets/{asset_id}"
 
     def log_alert(self, alert_id: str, severity: str, payload_hash: str) -> dict[str, Any]:
         if not self.enabled:
@@ -314,6 +314,116 @@ class AlgorandService:
             return None
         except Exception:
             return None
+
+    def find_log_transaction(self, alert_id: str) -> dict[str, Any] | None:
+        if self.indexer_client is None or self.app_id <= 0:
+            return None
+
+        next_token: str | None = None
+        note_prefix = f'{{"alert_id":"{alert_id}"'.encode("utf-8")
+        for _ in range(20):
+            params: dict[str, Any] = {
+                "application_id": self.app_id,
+                "txn_type": "appl",
+                "limit": 200,
+                "note_prefix": note_prefix,
+            }
+            if next_token:
+                params["next_page"] = next_token
+
+            result = self.indexer_client.search_transactions(**params)
+            txns = result.get("transactions", [])
+            for txn in txns:
+                note_b64 = txn.get("note")
+                if not note_b64:
+                    continue
+                try:
+                    note_json = json.loads(base64.b64decode(note_b64).decode("utf-8"))
+                except (ValueError, json.JSONDecodeError):
+                    continue
+
+                if (
+                    str(note_json.get("type", "")) == "risk-alert"
+                    and str(note_json.get("alert_id", "")) == alert_id
+                ):
+                    tx_id = str(txn.get("id", ""))
+                    return {
+                        "tx_id": tx_id or None,
+                        "severity": str(note_json.get("severity", "")).upper() or None,
+                        "payload_hash": str(note_json.get("payload_hash", "")) or None,
+                    }
+
+            next_token = result.get("next-token")
+            if not next_token:
+                break
+
+        return None
+
+    def find_certificate_transaction(self, alert_id: str) -> dict[str, Any] | None:
+        if self.indexer_client is None or self.admin_address is None:
+            return None
+
+        next_token: str | None = None
+        note_prefix = f'{{"alert_id":"{alert_id}"'.encode("utf-8")
+        for _ in range(20):
+            params: dict[str, Any] = {
+                "address": self.admin_address,
+                "txn_type": "acfg",
+                "limit": 200,
+                "note_prefix": note_prefix,
+            }
+            if next_token:
+                params["next_page"] = next_token
+
+            result = self.indexer_client.search_transactions(**params)
+            txns = result.get("transactions", [])
+            for txn in txns:
+                note_b64 = txn.get("note")
+                if not note_b64:
+                    continue
+                try:
+                    note_json = json.loads(base64.b64decode(note_b64).decode("utf-8"))
+                except (ValueError, json.JSONDecodeError):
+                    continue
+
+                if (
+                    str(note_json.get("type", "")) == "risk-certificate"
+                    and str(note_json.get("alert_id", "")) == alert_id
+                ):
+                    tx_id = str(txn.get("id", ""))
+                    created_asset_index = int(txn.get("created-asset-index", 0) or 0)
+                    return {
+                        "tx_id": tx_id or None,
+                        "asset_id": created_asset_index if created_asset_index > 0 else None,
+                        "payload_hash": str(note_json.get("payload_hash", "")) or None,
+                    }
+
+            next_token = result.get("next-token")
+            if not next_token:
+                break
+
+        return None
+
+    def infer_alert_chain_evidence(self, alert_id: str) -> dict[str, Any]:
+        box_hash = self.read_box_hash(alert_id)
+        log_tx = self.find_log_transaction(alert_id)
+        cert_tx = self.find_certificate_transaction(alert_id)
+
+        inferred_severity: str | None = None
+        if cert_tx and cert_tx.get("asset_id") is not None:
+            inferred_severity = "CRITICAL"
+        elif box_hash is not None or log_tx is not None:
+            inferred_severity = "HIGH"
+
+        return {
+            "box_hash": box_hash,
+            "log_tx_id": log_tx.get("tx_id") if log_tx else None,
+            "log_payload_hash": log_tx.get("payload_hash") if log_tx else None,
+            "certificate_asset_id": cert_tx.get("asset_id") if cert_tx else None,
+            "certificate_tx_id": cert_tx.get("tx_id") if cert_tx else None,
+            "certificate_payload_hash": cert_tx.get("payload_hash") if cert_tx else None,
+            "inferred_original_severity": inferred_severity,
+        }
 
     def verify_asset_certificate(self, alert_id: str, asset_id: int | None, expected_hash: str) -> dict[str, Any]:
         if asset_id is None:

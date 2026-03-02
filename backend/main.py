@@ -160,6 +160,22 @@ def _format_chain_error(error: str) -> str:
     )
 
 
+def _is_sabotage_payload(payload: dict[str, Any]) -> bool:
+    tags = payload.get("anomaly_tags")
+    if not isinstance(tags, list):
+        return False
+    return any(isinstance(tag, str) and (tag == "sabotage" or tag.startswith("sabotage_target:")) for tag in tags)
+
+
+def _is_chain_backed_alert(alert_id: str) -> bool:
+    evidence = algorand_service.infer_alert_chain_evidence(alert_id)
+    return bool(
+        evidence.get("log_tx_id")
+        or evidence.get("certificate_asset_id")
+        or evidence.get("box_hash")
+    )
+
+
 def _generate_live_event(shipment_id: str | None, force_anomaly: bool = False) -> TelemetryEvent:
     global force_next_critical_global
 
@@ -245,7 +261,7 @@ def shipment_stream_point(
 
 
 @app.get("/telemetry/stream")
-async def telemetry_stream(interval_ms: int = Query(default=2400, ge=300, le=10000)) -> StreamingResponse:
+async def telemetry_stream(interval_ms: int = Query(default=1000, ge=300, le=10000)) -> StreamingResponse:
     async def event_generator():
         while True:
             event = _generate_live_event(shipment_id=None)
@@ -295,6 +311,7 @@ def manual_anomaly_inject(request: ManualInjectRequest) -> TelemetryEvent:
             raise HTTPException(status_code=404, detail="target_alert_not_found")
 
         target_payload = cast(dict[str, Any], target_record["payload"])
+        chain_evidence = algorand_service.infer_alert_chain_evidence(target_alert_id)
         event.shipment_id = str(target_payload.get("shipment_id", event.shipment_id))
         event.route_id = str(target_payload.get("route_id", event.route_id))
         event.route_name = str(target_payload.get("route_name", event.route_name))
@@ -306,6 +323,13 @@ def manual_anomaly_inject(request: ManualInjectRequest) -> TelemetryEvent:
         event.destination_longitude = float(target_payload.get("destination_longitude", event.destination_longitude))
         event.transport_mode = cast(Any, str(target_payload.get("transport_mode", event.transport_mode)))
         event.event_id = target_alert_id
+        event.chain_tx_id = cast(str | None, target_record.get("chain_tx_id")) or cast(str | None, chain_evidence.get("log_tx_id"))
+        event.chain_mode = cast(str | None, target_record.get("chain_mode"))
+        event.chain_logged_at = cast(str | None, target_record.get("chain_logged_at"))
+        event.asset_id = cast(int | None, target_record.get("asset_id")) or cast(int | None, chain_evidence.get("certificate_asset_id"))
+        event.asset_tx_id = cast(str | None, target_record.get("asset_tx_id"))
+        event.explorer_tx_url = algorand_service.explorer_tx_url(event.chain_tx_id)
+        event.explorer_asset_url = algorand_service.explorer_asset_url(event.asset_id)
 
     tags = set(event.anomaly_tags)
     tags.add("manual_trigger")
@@ -326,6 +350,11 @@ def manual_anomaly_inject(request: ManualInjectRequest) -> TelemetryEvent:
     }
     event.severity = cast(Any, severity)
     event.anomaly_score = score_map[severity]
+    if request.sabotage and target_alert_id:
+        inferred_severity = cast(str | None, chain_evidence.get("inferred_original_severity"))
+        if inferred_severity in {"HIGH", "CRITICAL"}:
+            tags.add(f"severity_from:{inferred_severity}")
+        tags.add(f"severity_to:{severity}")
     event.anomaly_tags = sorted(tags)
 
     db_row_id = _persist_processed_event("manual", event)
@@ -356,37 +385,47 @@ def verify_alert(alert_id: str) -> VerifyResponse:
 
     payload = cast(dict[str, Any], record["payload"])
     recomputed_hash = payload_sha256(canonical_payload(payload))
-    tx_id = cast(str | None, record["chain_tx_id"])
+    chain_evidence = algorand_service.infer_alert_chain_evidence(alert_id)
+    tx_id = cast(str | None, record["chain_tx_id"]) or cast(str | None, chain_evidence.get("log_tx_id"))
     stored_hash = cast(str | None, record["payload_hash"])
-
-    if not tx_id:
-        return VerifyResponse(
-            alert_id=alert_id,
-            status="UNAVAILABLE",
-            on_chain_hash=stored_hash,
-            recomputed_hash=recomputed_hash,
-            tx_id=None,
-            asset_id=cast(int | None, record["asset_id"]),
-            chain_mode=cast(str | None, record["chain_mode"]),
-            explorer_tx_url=None,
-            explorer_asset_url=algorand_service.explorer_asset_url(cast(int | None, record["asset_id"])),
-            certificate_status="UNAVAILABLE",
-            certificate_reason="missing_chain_tx_id",
-        )
-
-    on_chain_hash = algorand_service.read_box_hash(alert_id) or stored_hash
-    status = "VERIFIED" if on_chain_hash == recomputed_hash else "TAMPERED"
-    asset_id = cast(int | None, record["asset_id"])
+    box_hash = cast(str | None, chain_evidence.get("box_hash"))
+    inferred_log_hash = cast(str | None, chain_evidence.get("log_payload_hash"))
+    resolved_hash = box_hash or stored_hash or inferred_log_hash
+    asset_id = cast(int | None, record["asset_id"]) or cast(int | None, chain_evidence.get("certificate_asset_id"))
     cert_result = algorand_service.verify_asset_certificate(
         alert_id=alert_id,
         asset_id=asset_id,
         expected_hash=recomputed_hash,
     )
 
+    if not tx_id and resolved_hash is None and cert_result.get("status") == "UNAVAILABLE":
+        return VerifyResponse(
+            alert_id=alert_id,
+            status="UNAVAILABLE",
+            on_chain_hash=resolved_hash,
+            recomputed_hash=recomputed_hash,
+            tx_id=None,
+            asset_id=asset_id,
+            chain_mode=cast(str | None, record["chain_mode"]),
+            explorer_tx_url=None,
+            explorer_asset_url=algorand_service.explorer_asset_url(asset_id),
+            certificate_status=cast(str | None, cert_result.get("status")),
+            certificate_reason=cast(str | None, cert_result.get("reason")),
+        )
+
+    if resolved_hash is not None:
+        status = "VERIFIED" if resolved_hash == recomputed_hash else "TAMPERED"
+    elif cert_result.get("status") == "VERIFIED":
+        status = "VERIFIED"
+    elif cert_result.get("status") == "TAMPERED":
+        status = "TAMPERED"
+    else:
+        status = "UNAVAILABLE"
+
     return VerifyResponse(
         alert_id=alert_id,
         status=status,
-        on_chain_hash=on_chain_hash,
+        on_chain_hash=resolved_hash,
         recomputed_hash=recomputed_hash,
         tx_id=tx_id,
         asset_id=asset_id,
@@ -406,9 +445,10 @@ def confirm_alert_on_chain(alert_id: str) -> dict[str, object]:
 
     payload = cast(dict[str, Any], record["payload"])
     severity = payload.get("severity", "LOW")
+    is_sabotage = _is_chain_backed_alert(alert_id) and str(severity).upper() not in {"HIGH", "CRITICAL"}
     payload_hash = payload_sha256(canonical_payload(payload))
 
-    if severity in {"LOW", "MEDIUM"}:
+    if severity in {"LOW", "MEDIUM"} and not is_sabotage:
         raise HTTPException(status_code=400, detail="on_chain_logging_requires_high_or_critical")
 
     if severity == "CRITICAL":
@@ -472,7 +512,8 @@ def mint_alert_certificate(alert_id: str) -> dict[str, object]:
 
     payload = cast(dict[str, Any], record["payload"])
     severity = payload.get("severity", "LOW")
-    if severity != "CRITICAL":
+    is_sabotage = _is_chain_backed_alert(alert_id) and str(severity).upper() not in {"HIGH", "CRITICAL"}
+    if severity != "CRITICAL" and not is_sabotage:
         raise HTTPException(status_code=400, detail="certificate_requires_critical")
 
     payload_hash = payload.get("payload_hash") or payload_sha256(canonical_payload(payload))

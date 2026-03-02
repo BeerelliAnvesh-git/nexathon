@@ -16,6 +16,7 @@ dependencies = [
 	"geopy>=2.4.1",
 	"python-dotenv>=1.0.1",
 	"py-algorand-sdk>=2.10.0",
+	"pyteal>=0.27.0",
 ]
 
 [project.scripts]
