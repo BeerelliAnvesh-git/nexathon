@@ -22,6 +22,11 @@ Implemented scope includes:
 
 ## Why This App Stands Out (Wow Factors)
 
+- **Always-live risk command center** powered by Server-Sent Events (SSE) for continuous telemetry updates.
+- **Deep hybrid anomaly intelligence** combining deterministic logistics rules with ensemble ML inference.
+- **Blockchain-grade accountability** where verified risk states are anchored and auditable on Algorand.
+- **RBAC-driven multi-stakeholder operations** with role-aware controls across supplier/admin/auditor journeys.
+- **Built-in stress testing** with sabotage injection and forced-critical simulation for incident readiness drills.
 - **Hybrid trust model**: rich off-chain analytics + immutable on-chain evidence.
 - **Severity-aware blockchain actions**:
   - `HIGH`: on-chain log via app call + box evidence.
@@ -55,6 +60,28 @@ flowchart LR
 5. Users verify integrity by recomputing hashes and checking chain evidence/certificates.
 
 ## Critical Features
+
+### Real-Time Dashboard (SSE)
+- Frontend subscribes to `/telemetry/stream` via SSE for low-latency live updates.
+- Telemetry provider auto-reconnects on backend interruptions and seamlessly resumes stream consumption.
+- Overview/Map/Alerts/Verify pages consume a shared live state for synchronized multi-view tracking.
+
+### Hybrid Anomaly Detection (Heuristic + ML)
+- Rule engine detects logistics anomalies such as delay patterns, cold-chain drift, door-open-in-transit, shock/vibration spikes, and power/fuel risk.
+- Trained ensemble (`IsolationForest + LOF + PCA`) contributes model confidence signals and anomaly votes.
+- Weighted fusion balances explainability (rules) with adaptive detection (ML) to reduce blind spots.
+
+### Algorand Logging & Verification
+- Telemetry payloads are canonicalized and SHA-256 hashed before blockchain interaction.
+- `HIGH` alerts are logged through Algorand app calls with box-stored evidence.
+- `CRITICAL` alerts execute atomic log+certificate mint flow to produce immutable risk certificates.
+- Verification APIs recompute hashes and cross-check box/indexer/certificate evidence to label events as `VERIFIED`, `TAMPERED`, or `UNAVAILABLE`.
+
+### RBAC Multi-Tracking + Sabotage/Critical Testing
+- Role-based access control supports `supplier`, `admin`, and `auditor` personas.
+- Dashboard tracks multiple shipments concurrently with route paths, alert states, and severity transitions.
+- Admin-only controls enable `Force next CRITICAL` and sabotage-by-alert-ID injections for resilience testing.
+- Sabotage simulation supports severity transitions and chain-evidence-aware validation flows.
 
 ### 1) AI Risk Detection Engine
 - Rule-based risk tags (door-in-transit, cold-chain spikes, shock/vibration, low battery/fuel, delay, GPS anomalies).
