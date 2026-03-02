@@ -45,7 +45,7 @@ flowchart LR
     C --> E[Hash Canonicalization & SHA-256 Payload Digest]
     E --> F[Algorand Service]
     F --> G[Application Box Log & Risk Alert Evidence]
-    F --> H[Critical Risk Certificate\nAlgorand Asset]
+    F --> H[Critical Risk Certificate & Algorand Asset]
     C --> I[React Dashboard\nOverview / Map / Alerts / Verify]
     D --> I
     G --> I
