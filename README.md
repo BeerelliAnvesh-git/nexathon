@@ -39,7 +39,7 @@ Implemented scope includes:
 
 ```mermaid
 flowchart LR
-    A[Telemetry Generator + Route Engine] --> B[Anomaly Scoring\nHeuristic + ML Ensemble]
+    A[Telemetry Generator + Route Engine] --> B[Anomaly Scoring + Heuristic + ML Ensemble]
     B --> C[FastAPI Ingestion + Stream API]
     C --> D[(SQLite Event Store)]
     C --> E[Hash Canonicalization + SHA-256 Payload Digest]
