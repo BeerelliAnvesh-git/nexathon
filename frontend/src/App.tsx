@@ -2,7 +2,6 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom
 
 import { DashboardLayout } from "@/layout/dashboard-layout"
 import { AlertsPage } from "@/pages/alerts-page"
-import { AnalyticsPage } from "@/pages/analytics-page"
 import { LoginPage } from "@/pages/login-page"
 import { MapPage } from "@/pages/map-page"
 import { OverviewPage } from "@/pages/overview-page"
@@ -45,7 +44,6 @@ export default function App() {
         <Route element={<ProtectedLayout />}>
           <Route path="/dashboard" element={<OverviewPage />} />
           <Route path="/dashboard/map" element={<MapPage />} />
-          <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
           <Route path="/dashboard/alerts" element={<AlertsPage />} />
           <Route path="/dashboard/verify" element={<VerifyPage />} />
         </Route>

@@ -32,7 +32,6 @@ import { useTelemetry } from "@/providers/telemetry-provider"
 
 function titleFromPath(pathname: string) {
   if (pathname.endsWith("/map")) return "Map"
-  if (pathname.endsWith("/analytics")) return "Analytics"
   if (pathname.endsWith("/alerts")) return "Alerts"
   if (pathname.endsWith("/verify")) return "Verify"
   return "Overview"
@@ -121,7 +120,7 @@ export function DashboardLayout() {
 function BadgeLiveStatus({ ready }: { ready: boolean }) {
   return (
     <span className="text-xs font-medium">
-      {ready ? "ALL SHIPMENTS LIVE" : "CONNECTING"}
+      {ready ? "LIVE" : "CONNECTING"}
     </span>
   )
 }

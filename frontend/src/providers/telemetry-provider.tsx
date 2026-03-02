@@ -116,28 +116,32 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     return () => source.close()
   }, [backendReady])
 
-  const filteredEvents = useMemo(() => {
-    return events
+  const filteredEvents = events
+
+  const metrics = useMemo(() => {
+    if (!events.length) {
+      return {
+        latest: null as TelemetryEvent | null,
+        avgScore: 0,
+        riskRate: 0,
+      }
+    }
+
+    let scoreSum = 0
+    let anomalies = 0
+    for (const item of events) {
+      scoreSum += item.anomaly_score
+      if (isAnomaly(item.severity)) {
+        anomalies += 1
+      }
+    }
+
+    return {
+      latest: events[events.length - 1],
+      avgScore: scoreSum / events.length,
+      riskRate: (anomalies / events.length) * 100,
+    }
   }, [events])
-
-  const latest = filteredEvents.length > 0 ? filteredEvents[filteredEvents.length - 1] : null
-
-  const avgScore = useMemo(() => {
-    if (!filteredEvents.length) {
-      return 0
-    }
-
-    return filteredEvents.reduce((sum, item) => sum + item.anomaly_score, 0) / filteredEvents.length
-  }, [filteredEvents])
-
-  const riskRate = useMemo(() => {
-    if (!filteredEvents.length) {
-      return 0
-    }
-
-    const anomalies = filteredEvents.filter((item) => isAnomaly(item.severity)).length
-    return (anomalies / filteredEvents.length) * 100
-  }, [filteredEvents])
 
   const appendEvent = useCallback((event: TelemetryEvent) => {
     setEvents((previous) => {
@@ -154,23 +158,21 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
   const value = useMemo<TelemetryContextValue>(() => ({
     events,
     filteredEvents,
-    latest,
+    latest: metrics.latest,
     source: backendReady ? "live" : "offline",
     backendReady,
     loading,
     error,
-    riskRate,
-    avgScore,
+    riskRate: metrics.riskRate,
+    avgScore: metrics.avgScore,
     appendEvent,
   }), [
     events,
     filteredEvents,
-    latest,
+    metrics,
     backendReady,
     loading,
     error,
-    riskRate,
-    avgScore,
     appendEvent,
   ])
 

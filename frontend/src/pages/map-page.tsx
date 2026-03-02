@@ -1,7 +1,8 @@
-import { Fragment, type ComponentType, useMemo } from "react"
+import { Fragment, type ComponentType, useEffect, useMemo, useRef, useState } from "react"
 import { CircleMarker, MapContainer, Polyline, Popup, TileLayer } from "react-leaflet"
 
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Table,
@@ -11,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { TablePagination } from "@/components/table-pagination"
 import { useTelemetry } from "@/providers/telemetry-provider"
 import { isAnomaly, severityBadgeVariant } from "@/types/telemetry"
 
@@ -31,7 +33,11 @@ function severityColor(severity: string): string {
 }
 
 export function MapPage() {
+  const TABLE_PAGE_SIZE = 10
   const { filteredEvents } = useTelemetry()
+  const [currentPage, setCurrentPage] = useState(1)
+  const [mapInstance, setMapInstance] = useState<any>(null)
+  const mapShellRef = useRef<HTMLDivElement | null>(null)
 
   const shipmentTracks = useMemo(() => {
     const grouped = new Map<string, typeof filteredEvents>()
@@ -66,12 +72,64 @@ export function MapPage() {
     [filteredEvents],
   )
 
+  const tableRows = useMemo(() => [...filteredEvents].reverse(), [filteredEvents])
+  const totalPages = Math.max(1, Math.ceil(tableRows.length / TABLE_PAGE_SIZE))
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages)
+    }
+  }, [currentPage, totalPages])
+
+  const pagedRows = useMemo(() => {
+    const start = (currentPage - 1) * TABLE_PAGE_SIZE
+    return tableRows.slice(start, start + TABLE_PAGE_SIZE)
+  }, [tableRows, currentPage])
+
+  const allCoordinates = useMemo<[number, number][]>(() => {
+    const coords: [number, number][] = []
+    for (const track of shipmentTracks) {
+      coords.push([track.latest.source_latitude, track.latest.source_longitude])
+      coords.push([track.latest.destination_latitude, track.latest.destination_longitude])
+      for (const event of track.events) {
+        coords.push([event.latitude, event.longitude])
+      }
+    }
+    return coords
+  }, [shipmentTracks])
+
+  const fitAllToView = () => {
+    if (!mapInstance || allCoordinates.length === 0) {
+      return
+    }
+    mapInstance.fitBounds(allCoordinates, { padding: [24, 24] })
+  }
+
+  const resetView = () => {
+    if (!mapInstance) {
+      return
+    }
+    mapInstance.setView([20.5937, 78.9629], 5)
+  }
+
+  const toggleFullscreen = async () => {
+    const shell = mapShellRef.current
+    if (!shell) {
+      return
+    }
+    if (document.fullscreenElement === shell) {
+      await document.exitFullscreen()
+      return
+    }
+    await shell.requestFullscreen()
+  }
+
   return (
     <div className="grid gap-3">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center justify-between gap-2">
-            <span>OpenStreetMap (All Shipments)</span>
+            <span>Map</span>
             <Badge variant="outline">{shipmentTracks.length} shipments · {anomalyCount} anomalies</Badge>
           </CardTitle>
         </CardHeader>
@@ -83,8 +141,20 @@ export function MapPage() {
             <Badge className="bg-orange-100 text-orange-900 dark:bg-orange-500/20 dark:text-orange-300">Orange = Medium/High</Badge>
             <Badge className="bg-red-100 text-red-900 dark:bg-red-500/20 dark:text-red-300">Red = Critical</Badge>
           </div>
-          <div className="h-[420px] overflow-hidden rounded-lg border">
+          <div ref={mapShellRef} className="relative h-[420px] overflow-hidden rounded-lg border">
+            <div className="absolute right-2 top-2 z-[1000] flex flex-col gap-1">
+              <Button size="sm" variant="secondary" onClick={() => void toggleFullscreen()}>
+                Fullscreen
+              </Button>
+              <Button size="sm" variant="secondary" onClick={fitAllToView}>
+                Fit to View
+              </Button>
+              <Button size="sm" variant="secondary" onClick={resetView}>
+                Reset View
+              </Button>
+            </div>
             <MapContainerView
+              whenCreated={(map: any) => setMapInstance(map)}
               center={[20.5937, 78.9629] as [number, number]}
               zoom={5}
               className="h-full w-full"
@@ -153,10 +223,13 @@ export function MapPage() {
                       pathOptions={{ color: "#6b7280", fillColor: "#6b7280", fillOpacity: 0.95, weight: 2 }}
                     >
                       <PopupView>
-                        <div className="text-xs">
-                          <div className="font-medium">{track.shipmentId} · Source</div>
-                          <div>{track.latest.source_city}</div>
-                          <div>{track.latest.route_name}</div>
+                        <div className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold">{track.shipmentId}</span>
+                            <Badge variant="outline">Source</Badge>
+                          </div>
+                          <div><span className="font-medium">City:</span> {track.latest.source_city}</div>
+                          <div><span className="font-medium">Route:</span> {track.latest.route_name}</div>
                         </div>
                       </PopupView>
                     </CircleMarkerView>
@@ -167,10 +240,13 @@ export function MapPage() {
                       pathOptions={{ color: "#2563eb", fillColor: "#2563eb", fillOpacity: 0.85, weight: 2 }}
                     >
                       <PopupView>
-                        <div className="text-xs">
-                          <div className="font-medium">{track.shipmentId} · Destination</div>
-                          <div>{track.latest.destination_city}</div>
-                          <div>{track.latest.route_name}</div>
+                        <div className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold">{track.shipmentId}</span>
+                            <Badge variant="outline">Destination</Badge>
+                          </div>
+                          <div><span className="font-medium">City:</span> {track.latest.destination_city}</div>
+                          <div><span className="font-medium">Route:</span> {track.latest.route_name}</div>
                         </div>
                       </PopupView>
                     </CircleMarkerView>
@@ -186,13 +262,15 @@ export function MapPage() {
                       }}
                     >
                       <PopupView>
-                        <div className="text-xs">
-                          <div className="font-medium">{track.shipmentId}</div>
-                          <div>{track.latest.event_id}</div>
-                          <div>{new Date(track.latest.timestamp).toLocaleString()}</div>
-                          <div>{track.latest.route_name}</div>
-                          <div>severity: {track.latest.severity}</div>
-                          <div className="break-all">hash: {track.latest.payload_hash ?? "-"}</div>
+                        <div className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold">{track.shipmentId}</span>
+                            <Badge variant={severityBadgeVariant(track.latest.severity)}>{track.latest.severity}</Badge>
+                          </div>
+                          <div><span className="font-medium">Alert:</span> {track.latest.event_id}</div>
+                          <div><span className="font-medium">Time:</span> {new Date(track.latest.timestamp).toLocaleString()}</div>
+                          <div><span className="font-medium">Route:</span> {track.latest.route_name}</div>
+                          <div className="break-all"><span className="font-medium">Hash:</span> {track.latest.payload_hash ?? "-"}</div>
                         </div>
                       </PopupView>
                     </CircleMarkerView>
@@ -222,7 +300,7 @@ export function MapPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredEvents.slice(-25).reverse().map((event) => (
+              {pagedRows.map((event) => (
                 <TableRow key={event.event_id}>
                   <TableCell>{new Date(event.timestamp).toLocaleTimeString()}</TableCell>
                   <TableCell>{event.shipment_id}</TableCell>
@@ -237,6 +315,12 @@ export function MapPage() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination
+            totalItems={tableRows.length}
+            pageSize={TABLE_PAGE_SIZE}
+            currentPage={currentPage}
+            onPageChange={setCurrentPage}
+          />
         </CardContent>
       </Card>
     </div>

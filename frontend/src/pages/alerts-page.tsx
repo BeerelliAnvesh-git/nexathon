@@ -1,5 +1,5 @@
 import { CheckCircle2Icon, CircleAlertIcon, Clock3Icon, ExternalLinkIcon, ShieldAlertIcon } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { TablePagination } from "@/components/table-pagination"
 import { useAuth } from "@/providers/auth-provider"
 import { useTelemetry } from "@/providers/telemetry-provider"
 import { severityBadgeVariant } from "@/types/telemetry"
@@ -130,17 +131,32 @@ function inferredOriginalSeverity(event: TelemetryEvent): "HIGH" | "CRITICAL" | 
 }
 
 export function AlertsPage() {
+  const PAGE_SIZE = 10
   const { user } = useAuth()
   const { filteredEvents, appendEvent } = useTelemetry()
   const [sabotageOpen, setSabotageOpen] = useState(false)
   const [targetAlertId, setTargetAlertId] = useState("")
   const [targetSeverity, setTargetSeverity] = useState<"NORMAL" | "MEDIUM" | "HIGH" | "CRITICAL">("CRITICAL")
   const [submittingSabotage, setSubmittingSabotage] = useState(false)
+  const [currentPage, setCurrentPage] = useState(1)
 
   const alertRows = filteredEvents
     .filter((item) => item.severity === "HIGH" || item.severity === "CRITICAL" || isChainDerivedSabotage(item))
     .slice(-80)
     .reverse()
+
+  const totalPages = Math.max(1, Math.ceil(alertRows.length / PAGE_SIZE))
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages)
+    }
+  }, [currentPage, totalPages])
+
+  const pagedAlertRows = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE
+    return alertRows.slice(start, start + PAGE_SIZE)
+  }, [alertRows, currentPage])
 
   return (
     <Card>
@@ -200,7 +216,7 @@ export function AlertsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {alertRows.map((event) => {
+            {pagedAlertRows.map((event) => {
               const status = computeStatus(event.chain_tx_id, event.asset_id)
               const StatusIcon = statusIcon[status]
               const isSabotage = isChainDerivedSabotage(event)
@@ -325,6 +341,12 @@ export function AlertsPage() {
             ) : null}
           </TableBody>
         </Table>
+        <TablePagination
+          totalItems={alertRows.length}
+          pageSize={PAGE_SIZE}
+          currentPage={currentPage}
+          onPageChange={setCurrentPage}
+        />
       </CardContent>
 
       <Dialog open={sabotageOpen} onOpenChange={setSabotageOpen}>
