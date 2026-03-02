@@ -1,0 +1,10 @@
+Feature,Normal_Mean,Anomaly_Mean,Diff_Pct
+fuel_anomaly_score,-0.016,0.475,3083.2
+fuel_consumption_rate,7.944,10.037,26.3
+warehouse_inventory_level,297.385,355.018,19.4
+gps_movement,22.65,26.914,18.8
+eta_variation_hours,2.907,2.477,-14.8
+is_delayed,0.691,0.602,-12.9
+traffic_congestion_level,4.978,5.397,8.4
+inventory_stress,139.709,131.592,-5.8
+congestion_risk,16.321,16.7,2.3
