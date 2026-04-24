@@ -1,6 +1,6 @@
 # Nexathon 2026
 
-Full-stack hybrid intelligence platform that combines **AI anomaly detection** with **Algorand-backed audit trails** for transparent, tamper-evident supply chain risk management.
+Full stack hybrid intelligence platform that combines **AI anomaly detection** with **Algorand-backed audit trails** for transparent, tamper-evident supply chain risk management.
 
 <p align="center">
   <img src="assets/cover.png" alt="AI-Powered Supply Chain Risk Monitor Cover" width="100%" />
